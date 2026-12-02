@@ -1,56 +1,56 @@
-# Checkpoint 4 — Integraciones La Fábrica
+# Checkpoint 4 — Integraciones avanzadas
 
 **Autor:** Matías Burdisso  
 **Proyecto:** La Fábrica Coworking  
 **Plataforma:** n8n
 
 ## Objetivo
+Integrar Gmail, HubSpot y Slack mediante OAuth2, conservando la arquitectura multiagente y la memoria de Airtable del módulo anterior.
 
-Integrar el flujo de atención comercial con correo electrónico, CRM y mensajería interna, incorporando clasificación mediante IA y revisión humana antes de responder.
+## Arquitectura corregida
 
-## Integraciones
+```mermaid
+flowchart TD
+ A[Gmail Trigger] --> B{Filtro anti auto-reply}
+ B -->|Correo automático| X[Fin]
+ B -->|Correo permitido| C[AI Agent y parser]
+ C --> D{Consulta comercial}
+ D -->|Sí| E[Edit Fields4: limpieza]
+ E --> F{Validar email}
+ F -->|No vacío| G[Search contacts]
+ G --> H{Existe contacto}
+ H -->|Sí| I[Actualizar contacto existente]
+ H -->|No| J[Crear contacto nuevo]
+ I --> K[Create a draft]
+ J --> K
+ K --> L[Slack]
+```
 
-- **Gmail:** trigger de correos entrantes y creación de borradores. No se envían respuestas automáticamente.
-- **Google Gemini:** clasificación del correo y extracción estructurada de datos comerciales mediante JSON.
-- **HubSpot:** búsqueda de contactos por email antes de decidir si corresponde crear o actualizar un registro.
-- **Slack:** notificación de nuevas consultas comerciales en el canal `nuevo-canal`.
-- **Airtable:** persistencia de la memoria conversacional del agente, desarrollada en módulos anteriores.
+- **Anti auto-reply:** seis patrones: `no-reply@`, `out of office`, `auto-reply`, `undeliverable`, `delivery status notification`, `automatic reply`. Se priorizan los campos directos del trigger con respaldo en headers.
+- **Limpieza:** Edit Fields4 conserva email, firstname, lastname, company, resumen_consulta y respuesta_sugerida; no incluye los demás campos de entrada.
+- **Validación:** el IF Validar email rechaza valores vacíos o compuestos solo por espacios antes del CRM. No constituye una validación integral del formato o identidad del remitente.
+- **CRM:** búsqueda previa por email, con ramas diferenciadas para contacto existente y nuevo. Ambas usan la operación nativa Create or Update de HubSpot; están habilitadas.
+- **HITL:** Gmail crea un borrador únicamente después de la escritura en CRM. No se envía automáticamente. Slack informa el resultado con texto seleccionado, sin adjuntos.
+- **Permisos:** conexiones OAuth2; se limitan los campos mapeados a los necesarios. No se auditó independientemente el alcance exacto de los scopes concedidos.
 
-## Flujo de correo
+## Evidencias
 
-1. `Gmail Trigger` detecta un correo entrante.
-2. `If1` filtra respuestas automáticas, mensajes de ausencia y notificaciones de entrega.
-3. `AI Agent` clasifica el correo y extrae datos, resumen, necesidad y respuesta sugerida.
-4. `If2` permite continuar a las consultas clasificadas como comerciales.
-5. `Edit Fields4` prepara los datos para las integraciones.
-6. Gmail crea un borrador para revisión humana.
-7. Slack publica una notificación comercial.
-8. `Search contacts` consulta HubSpot por email y `If3` evalúa si existe el contacto.
+### Credenciales OAuth2
+![Credenciales](evidencia_credenciales_modulo4.png)
 
-## Pruebas realizadas
+### Prueba 1 — Correo automático
+La ejecución se detiene en el IF inicial, sin invocar el agente ni los conectores posteriores.
+![Filtro](prueba_1_antireply.png)
 
-- Recepción de un evento mediante Gmail Trigger.
-- Descarte de un correo `no-reply` y paso de una consulta comercial.
-- Clasificación y extracción de datos mediante Gemini y Structured Output Parser.
-- Creación exitosa de un borrador Gmail con etiqueta `DRAFT`; el correo no se envió.
-- Envío exitoso de una notificación a Slack.
-- Búsqueda exitosa de un contacto existente en HubSpot.
+### Prueba 2 — Contacto nuevo
+La ejecución recorre la rama de creación, luego Gmail Draft y Slack.
+![Creación](prueba_2_creacion.png)
 
-## Consideraciones y limitaciones conocidas
+### Prueba 3 — Contacto existente
+La ejecución recorre la rama de actualización, luego Gmail Draft y Slack.
+![Actualización](prueba_3_actualizacion.png)
 
-Durante las pruebas se detectó que el nombre indicado en el cuerpo del correo puede no coincidir con la identidad del remitente. Por seguridad, las dos acciones `Create or update a contact` están **deshabilitadas en el JSON de entrega** para evitar modificar un contacto equivocado. La búsqueda en HubSpot y la bifurcación por existencia permanecen configuradas.
+Las capturas documentan las rutas ejecutadas en n8n. No se incluye una comprobación independiente del número de contactos en HubSpot ni una prueba específica de email vacío.
 
-Antes de habilitar la escritura en HubSpot, se debe validar que el email real del remitente y los datos personales extraídos correspondan a la misma persona. También debe revisarse la separación final entre creación y actualización.
-
-Las credenciales OAuth2 se configuran en la instancia de n8n y no se incluyen como secretos en este repositorio.
-
-## Credenciales y evidencia
-
-Conexiones utilizadas en n8n: Gmail, HubSpot, Slack, Airtable y Google Gemini mediante el gateway de n8n.
-
-**Evidencia pendiente:** agregar una captura de la sección Credentials de n8n donde se vean activas las conexiones de Gmail, HubSpot y Slack. No mostrar tokens, claves privadas ni secretos.
-
-## Archivos del repositorio
-
-- `checkpoint4_matias_burdisso_entrega (1).json` — exportación del workflow.
-- `README.md` — documentación del proyecto.
+## Importación
+Importar `checkpoint4_matias_burdisso.json` mediante Workflow > Import from File. El JSON es una exportación válida sintácticamente, sin Pin Data y con el workflow inactivo. No se ha certificado su importación en una instancia limpia. En otra instancia será necesario vincular credenciales propias, configurar Gemini y resolver las referencias a los dos subworkflows del módulo anterior y la base de Airtable. No se incluyen tokens OAuth2.
